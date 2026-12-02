@@ -85,6 +85,10 @@ class SpatialHashGrid:
         self.bounds = bounds
         self.cube_size = cube_size
         self.offsets = np.array(list(product(range(-1, 2), repeat=3)))
+        # Offsets of the 5x5x5 block of buckets: used to gather, in one go,
+        # every cell that could possibly overlap a child placed anywhere in
+        # the parent's own Moore neighbourhood. See `find_cells_in_block`.
+        self.block_offsets = np.array(list(product(range(-2, 3), repeat=3)))
         self.hash_table = defaultdict(set)
 
     def get_bucket_position(
@@ -204,4 +208,34 @@ class SpatialHashGrid:
 
         return chain.from_iterable(
             map(lambda b: self.hash_table[b.tobytes()], adj_buckets)
+        )
+
+    def find_cells_in_block(self, position: np.ndarray, ring: int = 2):
+        """Return the cells in the (2*ring+1)^3 block of buckets around a point.
+
+        With ``ring=2`` and the default ``cube_size == 2 * cell_radius``, this
+        is a *superset* of `find_neighbors(q)` for every point ``q`` within
+        one cell diameter of ``position`` -- i.e. for every child position
+        that `Culture.generate_new_position` can propose from a parent at
+        ``position``.
+
+        Adding the extra cells is harmless for an overlap test: a cell sitting
+        two buckets or more away from ``q`` is at least ``cube_size`` away
+        from it, i.e. at least ``2 * cell_radius``, so it always passes the
+        ``distance >= 2 * cell_radius`` test. Gathering the block once per
+        reproduction attempt loop instead of calling `find_neighbors` inside
+        it is what makes repeated reproduction attempts affordable.
+        """
+        bucket = self.get_bucket_position(position)
+        offsets = (
+            self.block_offsets
+            if ring == 2
+            else np.array(list(product(range(-ring, ring + 1), repeat=3)))
+        )
+        adj_buckets = bucket + offsets
+        if self.bounds is not None and self.torus:
+            adj_buckets = np.mod(adj_buckets, self.bounds)
+        table = self.hash_table
+        return chain.from_iterable(
+            map(lambda b: table[b.tobytes()], adj_buckets)
         )
