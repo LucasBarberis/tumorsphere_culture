@@ -212,9 +212,18 @@ def _snapshot(culture, alive, when):
 class RadiotherapyRun:
     """Applies a `Protocol` to a live `Culture`, in place."""
 
-    def __init__(self, culture: Culture, physics: RTPhysics, rng_seed: int):
+    def __init__(
+        self,
+        culture: Culture,
+        physics: RTPhysics,
+        rng_seed: int,
+        freeze_quiescence_at_death: bool = True,
+    ):
         self.culture = culture
         self.physics = physics
+        # See `last_quiescent`. Set to False only to measure the size of the
+        # bias this correction removes; the correct value is True.
+        self.freeze_quiescence_at_death = freeze_quiescence_at_death
         self.rng = np.random.default_rng(rng_seed)
         n = len(culture.cells)
         # `alive` grows with the culture; cells born later start alive
@@ -300,8 +309,8 @@ class RadiotherapyRun:
         # protected.
         m = min(self.n_pre, len(S))
         quiescent_now = ~self._active_mask()
-        dead_pre = ~self.alive[:m]
-        if dead_pre.any():
+        dead_pre = ~self.alive[:m] & self.freeze_quiescence_at_death
+        if np.any(dead_pre):
             frozen_mod = self.physics.modifier(
                 self.radii_um()[:m],
                 self.sphere_radius_um()
